@@ -1,0 +1,7 @@
+{
+  "name": "anchor-blocker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Anchor's Android blocker: a DNS filter for adult websites and an accessibility watcher for X, Telegram and browsers.",
+  "main": "index.ts"
+}

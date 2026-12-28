@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="anchor_watch_label">Anchor protection</string>
+  <string name="anchor_watch_description">Anchor looks for explicit words, accounts and channel names on screen in X, Telegram and web browsers. When it finds them it closes the page and opens Anchor so you can pause. Everything happens on this phone: nothing Anchor reads is saved or sent anywhere.</string>
+</resources>

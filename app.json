@@ -1,0 +1,95 @@
+{
+  "expo": {
+    "name": "Anchor",
+    "slug": "anchor",
+    "version": "1.0.6",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "Anchor turns what you say to Sabr into words so he can answer you.",
+        "NSMicrophoneUsageDescription": "Anchor uses the microphone only while you talk to Sabr the camel."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#022F09",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.anchorapp.recovery",
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ],
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-font",
+      "expo-web-browser",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-blank.png",
+          "imageWidth": 180,
+          "backgroundColor": "#022F09"
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Anchor uses the microphone only when you hold the talk button, so Sabr the camel can repeat what you say. Your voice never leaves this phone."
+        }
+      ],
+      "expo-asset",
+      "expo-status-bar",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Anchor uses the microphone only while you talk to Sabr the camel.",
+          "speechRecognitionPermission": "Anchor turns what you say to Sabr into words so he can answer you."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0F4D2E",
+          "sounds": ["./src/assets/sounds/azan.mp3"]
+        }
+      ]
+    ],
+    "scheme": "anchor",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "7dae3233-0b1b-4657-8043-9c92b06a00c8"
+      }
+    },
+    "owner": "abdulsamed76",
+    "updates": {
+      "url": "https://u.expo.dev/7dae3233-0b1b-4657-8043-9c92b06a00c8"
+    }
+  }
+}

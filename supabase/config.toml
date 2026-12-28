@@ -1,0 +1,12 @@
+# Only the settings declared here are pushed to the hosted project (supabase config push).
+project_id = "anchor"
+
+[auth]
+# The reset-password email link opens the app (anchor://reset-password). Free projects cannot change the email text.
+additional_redirect_urls = ["anchor://**", "exp://**"]
+
+[auth.email]
+# New accounts can log in straight away. Supabase's free email sender only allows a few emails an hour.
+# Turn this back on once a real email sender (SMTP) is set up in the dashboard.
+enable_confirmations = false
+

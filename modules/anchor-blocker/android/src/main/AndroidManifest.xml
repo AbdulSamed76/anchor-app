@@ -1,0 +1,40 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+  <application>
+    <!-- Website filter: a VPN that carries only DNS lookups, so no browsing traffic passes through Anchor. -->
+    <service
+      android:name="expo.modules.anchorblocker.DnsVpnService"
+      android:exported="true"
+      android:permission="android.permission.BIND_VPN_SERVICE">
+      <intent-filter>
+        <action android:name="android.net.VpnService" />
+      </intent-filter>
+    </service>
+
+    <!-- App watcher: reads on-screen words in X, Telegram and browsers. Nothing it reads is stored or sent. -->
+    <service
+      android:name="expo.modules.anchorblocker.WatchService"
+      android:exported="true"
+      android:label="@string/anchor_watch_label"
+      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+        android:name="android.accessibilityservice"
+        android:resource="@xml/anchor_watch_config" />
+    </service>
+
+    <!-- Turns the website filter back on after the phone restarts. -->
+    <receiver
+      android:name="expo.modules.anchorblocker.BootReceiver"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>
