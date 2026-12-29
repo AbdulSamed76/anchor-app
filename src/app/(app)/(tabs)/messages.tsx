@@ -85,6 +85,13 @@ export default function Messages() {
           </View>
         )}
 
+        {tab === 'counsellors' && (
+          <View style={{ gap: 10 }}>
+            <Btn title="Find a counsellor" icon="shield" onPress={() => router.push('/counsellors')} />
+            <Btn kind="soft" title="Become a counsellor" onPress={() => router.push('/counsellor-apply')} />
+          </View>
+        )}
+
         {tab === 'friends' && <>
           {/* The name friends see. */}
           <Pressable accessibilityRole="button" accessibilityLabel="Change the name friends see" onPress={() => router.push('/find-friends')}

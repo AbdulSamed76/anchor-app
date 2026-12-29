@@ -50,7 +50,7 @@ export default function Counsellors() {
           </Card>
         ))}
       </View>
-      {s.profile.role !== 'counsellor' && <ListRow title="Are you a counsellor?" sub="Register to help, after a quick check" onPress={() => router.push('/settings')} />}
+      {s.profile.role !== 'counsellor' && <ListRow title="Are you a counsellor?" sub="Apply to help brothers or sisters, after a check" onPress={() => router.push('/counsellor-apply')} />}
     </Screen>
   );
 }

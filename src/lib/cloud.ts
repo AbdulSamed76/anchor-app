@@ -177,3 +177,40 @@ export function listen(me: string, fn: () => void): () => void {
     .subscribe();
   return () => { sb().removeChannel(ch); };
 }
+
+// ---------- Becoming a counsellor ----------
+// An application goes to the Anchor team (table counsellor_applications). Only the applicant and the team can read it.
+// The team approves in the dashboard; the app never makes anyone a counsellor by itself.
+
+export type CounsellorKind = 'islamic' | 'mental_health' | 'both';
+export type CounsellorForm = {
+  full_name: string; phone: string; email: string; city: string; kind: CounsellorKind;
+  qualification: string; experience: string; languages: string; hours: string; reference: string; agreed: boolean;
+};
+export type CounsellorApplication = CounsellorForm & { id: number; status: 'pending' | 'approved' | 'declined'; created_at: string };
+
+const APP_COLS = 'id, full_name, phone, email, city, kind, qualification, experience, languages, hours, reference, agreed, status, created_at';
+
+/** This person's application, or null if they haven't applied. */
+export async function myApplication(): Promise<CounsellorApplication | null> {
+  const id = await myId();
+  if (!id) return null;
+  const { data } = await sb().from('counsellor_applications').select(APP_COLS).eq('user_id', id).maybeSingle();
+  return (data as CounsellorApplication | null) ?? null;
+}
+
+/** Sends the application, or corrects it while it is still waiting. Returns an error message, or null when it went through. */
+export async function sendApplication(form: CounsellorForm, g: 'b' | 's', existing: boolean): Promise<string | null> {
+  const id = await myId();
+  if (!id) return 'Please sign in again, then try once more.';
+  const { error } = existing
+    ? await sb().from('counsellor_applications').update({ ...form, updated_at: new Date().toISOString() }).eq('user_id', id)
+    : await sb().from('counsellor_applications').insert({ ...form, g });
+  return error ? 'It didn’t send. Check your internet and try again.' : null;
+}
+
+/** Withdraws the application. */
+export async function withdrawApplication(): Promise<void> {
+  const id = await myId();
+  if (id) await sb().from('counsellor_applications').delete().eq('user_id', id);
+}
