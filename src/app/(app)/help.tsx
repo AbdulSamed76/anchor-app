@@ -13,7 +13,7 @@ import { SSA, hadithBySrc } from '../../data/content';
 import { Runner } from '../../components/games/Runner';
 import { Stack } from '../../components/games/Stack';
 import { Jumper } from '../../components/games/Jumper';
-import { Bubbles3D } from '../../components/games/Bubbles';
+import { Bubbles2D } from '../../components/games/Bubbles';
 import { Pill } from '../../components/games/kit';
 import { Companion } from '../../components/games/Companion';
 import type { ArtName } from '../../components/fun/Art';
@@ -240,7 +240,7 @@ function Bubbles() {
   useEffect(() => { const t = setInterval(() => setLeft(x => Math.max(0, x - 1)), 1000); return () => clearInterval(t); }, []);
   return (
     <>
-      <Bubbles3D onPop={() => setN(x => x + 1)} dark={isDark} />
+      <Bubbles2D onPop={() => setN(x => x + 1)} dark={isDark} />
       <View pointerEvents="none" style={{ position: 'absolute', top: ins.top + 16, left: 76, right: 16, flexDirection: 'row', justifyContent: 'space-between' }}>
         <Pill>{n} popped</Pill>
         <Pill>{left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left` : 'Well done'}</Pill>

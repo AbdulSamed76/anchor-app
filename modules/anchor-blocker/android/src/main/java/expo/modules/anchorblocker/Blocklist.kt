@@ -24,8 +24,25 @@ object Blocklist {
   /** Parts of a site name that on their own mean an adult site. */
   private val domainWords = listOf("porn", "xxx", "hentai", "xvideo", "xhamster", "onlyfans", "nsfw")
 
-  fun isBlockedDomain(name: String): Boolean {
+  /** X's video servers: refusing them stops every X video and GIF, in the app and in browsers. */
+  private val xVideoHosts = setOf("video.twimg.com", "amp.twimg.com")
+  /** All of X. */
+  private val xHosts = setOf("x.com", "twitter.com", "twimg.com", "t.co")
+
+  private fun under(host: String, set: Set<String>): Boolean {
+    var h = host
+    while (true) {
+      if (set.contains(h)) return true
+      val dot = h.indexOf('.')
+      if (dot < 0) return false
+      h = h.substring(dot + 1)
+    }
+  }
+
+  fun isBlockedDomain(name: String, xVideos: Boolean = false, xAll: Boolean = false): Boolean {
     val host = name.trimEnd('.').lowercase()
+    if ((xVideos || xAll) && under(host, xVideoHosts)) return true
+    if (xAll && under(host, xHosts)) return true
     if (host.endsWith(".xxx") || host.endsWith(".porn") || host.endsWith(".adult") || host.endsWith(".sex")) return true
     var h = host
     while (true) {
@@ -43,7 +60,7 @@ object Blocklist {
     "nudes", "nude video", "nude videos", "naked video", "naked videos", "leaked nudes",
     "sex video", "sex videos", "sex tape", "sextape", "18+ video", "18+ videos", "18+ content",
     "adult video", "adult videos", "adult content", "content warning: nudity",
-    "content warning: adult content",
+    "content warning: adult content", "nudity", "18+", "+18", "🔞",
   )
 
   private val screenPattern = Regex(

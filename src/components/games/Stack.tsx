@@ -1,22 +1,20 @@
 import React, { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
-import * as THREE from 'three';
+import { Path, Rect } from 'react-native-svg';
 import { F } from '../../lib/theme';
 import { G_COL, Overlay, Pill, SoundButton, useKeys, useGameField } from './kit';
 import { sfx } from './sfx';
-import { Setup, Stage3D, blob, cypress, dayLights, hill, mat, mesh, mosque } from './three3d';
+import { Crescent2D, Hill2D, Mosque2D, Tree2D } from './art2d';
+import { Stage2D } from './stage2d';
 
-// Build a minaret (3D): a block slides back and forth; tap to drop it on the tower. Whatever hangs over the
+// Build a minaret (2D): a block slides back and forth; tap to drop it on the tower. Whatever hangs over the
 // edge falls off, so the tower narrows. Drop it exactly on top for a "Perfect" that keeps the full width.
-// The game works in screen pixels (below); the 3D scene draws it at 40 pixels to one unit.
 
 type Block = { x: number; w: number };
-type Bit = { x: number; w: number; level: number; mesh?: THREE.Mesh; vy: number; spin: number };
+type Bit = { x: number; w: number; level: number; vy: number; spin: number; dy?: number; rot?: number };
 type World = { blocks: Block[]; mx: number; dir: number; bits: Bit[]; over: boolean; perfect: number; flash: number };
 
 const BH = 30;      // block height in pixels
-const U = 40;       // pixels per 3D unit
-const DEPTH = 3.2;  // how deep each block is, in units
 const COLORS = ['#0F4D2E', '#2E8B57', '#537552', '#A8C48D', '#1E6B40'];
 const SKY = '#DCEFE3';
 
@@ -31,101 +29,66 @@ export function Stack() {
   const setPhase = (p: 'ready' | 'play' | 'over') => { phaseRef.current = p; setPhaseState(p); };
   const speed = (n: number) => Math.min(W * 1.4, W * 0.55 + n * 9);
 
-  const setup: Setup = ({ scene, camera, width, height }) => {
-    // Far enough back that the sliding block stays on screen from edge to edge, even on a tall phone.
-    const D = Math.max(15, (W / U / 2 + 0.8) / ((width / height) * Math.tan((camera.fov / 2) * (Math.PI / 180))));
-    scene.background = new THREE.Color(SKY);
-    scene.fog = new THREE.Fog(SKY, 40, 90);
-    dayLights(scene);
-    const X = (px: number) => (px - W / 2) / U;
-    const bh = BH / U;
+  const look = useRef({ camY: 0, hudT: 0, last: { height: -1, perfect: -1, flash: false } });
 
-    // Ground: a round grassy island with trees, a far mosque and hills.
-    const island = mesh(new THREE.CylinderGeometry(7, 7.6, 1.2, 28), mat('#7FB08A', { rough: 1 }), 0, -0.6, 0);
-    scene.add(island);
-    const top = mesh(new THREE.CylinderGeometry(7, 7, 0.06, 28), mat(G_COL.leaf, { rough: 1 }), 0, 0.0, 0);
-    scene.add(top);
-    [[-5, 1.6], [-4.2, -2.4], [5.2, -1.8], [4.6, 2]].forEach(([x, z], i) => { const t = cypress(0.8 + (i % 2) * 0.3); t.position.set(x, 0, z); scene.add(t); });
-    const far = mosque(3, '#B5D6BE'); far.position.set(-16, -1, -42); scene.add(far);
-    [[-22, 10], [0, 14], [20, 11]].forEach(([x, r]) => { const h = hill(r, '#C3E0CB'); h.position.set(x, -2, -50); scene.add(h); });
+  const step = (dt: number) => {
+    const w = world.current, ph = phaseRef.current, L = look.current;
+    const topBlock = w.blocks[w.blocks.length - 1];
+    if (ph === 'play' && !w.over) {
+      w.mx += w.dir * speed(w.blocks.length) * dt;
+      if (w.mx + topBlock.w > W) { w.mx = W - topBlock.w; w.dir = -1; }
+      if (w.mx < 0) { w.mx = 0; w.dir = 1; }
+    }
+    // Pieces that fall off tumble down and disappear.
+    for (const b of w.bits) { b.vy += 900 * dt; b.dy = (b.dy ?? 0) + b.vy * dt; b.rot = (b.rot ?? 0) + b.spin * 40 * dt; }
+    w.bits = w.bits.filter(b => (b.dy ?? 0) < H);
+    w.flash = Math.max(0, w.flash - dt);
+    // The view rises with the tower.
+    const want = Math.max(0, w.blocks.length * BH - H * 0.42);
+    L.camY += (want - L.camY) * Math.min(1, dt * 3);
+    L.hudT += dt;
+    const flash = w.flash > 0;
+    if (L.hudT > 0.1 && (L.last.height !== w.blocks.length - 1 || L.last.perfect !== w.perfect || L.last.flash !== flash)) {
+      L.hudT = 0; L.last = { height: w.blocks.length - 1, perfect: w.perfect, flash };
+      setHud({ height: w.blocks.length - 1, perfect: w.perfect, flash });
+    }
+  };
 
-    const geo = new THREE.BoxGeometry(1, bh * 0.96, DEPTH);
-    const tower = new THREE.Group();
-    scene.add(tower);
-    const sh = blob(4); sh.position.y = 0.04; scene.add(sh);
-    const moving = new THREE.Mesh(geo, mat(COLORS[1]));
-    scene.add(moving);
+  const draw = () => {
+    const w = world.current, ph = phaseRef.current, L = look.current;
+    const ground = H * 0.8 + L.camY;
+    const levelY = (i: number) => ground - (i + 1) * BH;  // top edge of the block at this level
+    const out: React.ReactNode[] = [];
+    // Far hills and a mosque, then the grassy island the tower stands on.
+    out.push(<Hill2D key="h1" x={W * 0.1} y={ground - 10} r={W * 0.5} h={90} color="#C3E0CB" />);
+    out.push(<Hill2D key="h2" x={W * 0.95} y={ground - 10} r={W * 0.45} h={110} color="#B5D6BE" />);
+    out.push(<Mosque2D key="m" x={W * 0.2} y={ground - 18} s={0.6} color="#A7CDB2" />);
+    out.push(<Rect key="g" x={0} y={ground} width={W} height={Math.max(0, H - ground + 10)} fill="#7FB08A" />);
+    out.push(<Rect key="g2" x={0} y={ground} width={W} height={6} fill={G_COL.leaf} />);
+    [0.08, 0.86, 0.94].forEach((x, i) => out.push(<Tree2D key={`t${i}`} x={W * x} y={ground + 4} s={0.75 + (i % 2) * 0.2} />));
+    // The tower.
+    w.blocks.forEach((b, i) => {
+      const y = levelY(i);
+      if (y > H + BH || y < -BH) return;
+      out.push(<Rect key={`b${i}`} x={b.x} y={y} width={b.w} height={BH - 1} rx={3} fill={COLORS[i % COLORS.length]} />);
+      out.push(<Rect key={`bl${i}`} x={b.x + 3} y={y + 3} width={Math.max(0, b.w - 6)} height={4} rx={2} fill="rgba(255,255,255,0.18)" />);
+    });
+    const topBlock = w.blocks[w.blocks.length - 1];
+    // The block sliding above the tower.
+    if (ph === 'play' && !w.over) out.push(<Rect key="mv" x={w.mx} y={levelY(w.blocks.length)} width={topBlock.w} height={BH - 1} rx={3} fill={COLORS[w.blocks.length % COLORS.length]} />);
+    // Falling pieces.
+    w.bits.forEach((b, i) => {
+      const cx = b.x + b.w / 2, cy = levelY(b.level) + BH / 2 + (b.dy ?? 0);
+      out.push(<Rect key={`f${i}`} x={-b.w / 2} y={-BH / 2} width={b.w} height={BH - 1} rx={3} fill={COLORS[b.level % COLORS.length]} transform={`translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${(b.rot ?? 0).toFixed(1)})`} />);
+    });
     // The dome and crescent that crown the minaret when a round ends.
-    const crown = new THREE.Group();
-    crown.add(mesh(new THREE.SphereGeometry(0.5, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('#F2F8EC'), 0, 0, 0));
-    crown.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.5, 6), mat(G_COL.amber), 0, 0.7, 0));
-    crown.add(mesh(new THREE.TorusGeometry(0.16, 0.045, 6, 16, Math.PI * 1.4), mat(G_COL.amber, { emissive: G_COL.amber, glow: 0.4 }), 0, 1.0, 0));
-    crown.visible = false;
-    scene.add(crown);
-
-    let built = 0, camY = 2, t = 0, hudT = 0, round = world.current;
-    const lastHud = { height: -1, perfect: -1, flash: false };
-
-    return dt => {
-      const w = world.current;
-      const ph = phaseRef.current;
-      t += dt;
-      // A new round (a new world): clear the old tower, the falling pieces and the crown.
-      if (w !== round) { round.bits.forEach(b => { if (b.mesh) scene.remove(b.mesh); }); round = w; tower.clear(); built = 0; crown.visible = false; }
-      while (built < w.blocks.length) {
-        const b = w.blocks[built];
-        const m = new THREE.Mesh(geo, mat(COLORS[built % COLORS.length]));
-        m.scale.x = b.w / U;
-        m.position.set(X(b.x + b.w / 2), built * bh + bh / 2, 0);
-        tower.add(m); built += 1;
-      }
-      const topBlock = w.blocks[w.blocks.length - 1];
-      if (ph === 'play' && !w.over) {
-        w.mx += w.dir * speed(w.blocks.length) * dt;
-        if (w.mx + topBlock.w > W) { w.mx = W - topBlock.w; w.dir = -1; }
-        if (w.mx < 0) { w.mx = 0; w.dir = 1; }
-      }
-      moving.visible = ph === 'play' && !w.over;
-      moving.material = mat(COLORS[w.blocks.length % COLORS.length]);
-      moving.scale.x = topBlock.w / U;
-      moving.position.set(X(w.mx + topBlock.w / 2), w.blocks.length * bh + bh / 2, 0);
-
-      // Pieces that fall off tumble down and disappear.
-      for (const b of w.bits) {
-        if (!b.mesh) {
-          b.mesh = new THREE.Mesh(geo, mat(COLORS[b.level % COLORS.length]));
-          b.mesh.scale.x = b.w / U;
-          b.mesh.position.set(X(b.x + b.w / 2), b.level * bh + bh / 2, 0);
-          scene.add(b.mesh);
-        }
-        b.vy -= 22 * dt;
-        b.mesh.position.y += b.vy * dt;
-        b.mesh.rotation.z += b.spin * dt;
-        b.mesh.rotation.x += b.spin * 0.4 * dt;
-      }
-      w.bits = w.bits.filter(b => { const keep = (b.mesh?.position.y ?? 0) > -25; if (!keep && b.mesh) scene.remove(b.mesh); return keep; });
-      w.flash = Math.max(0, w.flash - dt);
-
-      if (ph === 'over' && !crown.visible) {
-        crown.visible = true;
-        crown.scale.set(Math.max(0.4, topBlock.w / U / 1.1), Math.max(0.4, topBlock.w / U / 1.1), 1.6);
-        crown.position.set(X(topBlock.x + topBlock.w / 2), w.blocks.length * bh, 0);
-      }
-
-      // The camera rises with the tower and slowly circles it.
-      const want = Math.max(2.2, w.blocks.length * bh - 1.2);
-      camY += (want - camY) * Math.min(1, dt * 3);
-      const ang = 0.55 + Math.sin(t * 0.25) * 0.08;
-      camera.position.set(Math.sin(ang) * D, camY + D * 0.4, Math.cos(ang) * D);
-      camera.lookAt(0, camY, 0);
-
-      hudT += dt;
-      const flash = w.flash > 0;
-      if (hudT > 0.1 && (lastHud.height !== w.blocks.length - 1 || lastHud.perfect !== w.perfect || lastHud.flash !== flash)) {
-        hudT = 0; lastHud.height = w.blocks.length - 1; lastHud.perfect = w.perfect; lastHud.flash = flash;
-        setHud({ height: w.blocks.length - 1, perfect: w.perfect, flash });
-      }
-    };
+    if (ph === 'over') {
+      const cx = topBlock.x + topBlock.w / 2, y = levelY(w.blocks.length - 1), r = Math.max(14, Math.min(40, topBlock.w / 2.2));
+      out.push(<Path key="dome" d={`M${cx - r} ${y} A${r} ${r} 0 0 1 ${cx + r} ${y} Z`} fill="#F2F8EC" />);
+      out.push(<Rect key="pole" x={cx - 1.5} y={y - r - 18} width={3} height={18} fill={G_COL.amber} />);
+      out.push(<Crescent2D key="cr" x={cx} y={y - r - 26} r={8} sky={SKY} />);
+    }
+    return out;
   };
 
   const drop = () => {
@@ -159,7 +122,7 @@ export function Stack() {
 
   return (
     // A plain touch area, not a button: the Start and Again buttons sit inside it, and a button may not contain another.
-    <Stage3D name="stack" width={W} height={H} setup={setup} style={{ backgroundColor: SKY }}
+    <Stage2D name="stack" width={W} height={H} bg={SKY} step={step} draw={draw}
       onStartShouldSetResponder={() => phase === 'play'} onResponderGrant={drop}
       accessible={phase === 'play'} accessibilityRole={phase === 'play' ? 'button' : undefined} onAccessibilityTap={drop}
       accessibilityLabel={`Stack the blocks. Height ${hud.height}. Tap to drop the block.`}>
@@ -171,6 +134,6 @@ export function Stack() {
       <SoundButton top={top + 12} />
       {phase === 'ready' && <Overlay title="Build a minaret" lines={['Tap to drop each block on the tower.', 'Whatever hangs over the edge falls off. Land it exactly for a “Perfect”.']} action="Start building" onAction={start} />}
       {phase === 'over' && <Overlay title={`${hud.height} blocks high`} lines={[hud.height >= best && hud.height > 0 ? 'Your best this session. MashaAllah!' : `Best this session: ${best}`]} action="Build again" onAction={start} />}
-    </Stage3D>
+    </Stage2D>
   );
 }

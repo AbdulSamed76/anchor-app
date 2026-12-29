@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GestureResponderEvent, View } from 'react-native';
-import * as THREE from 'three';
+import { Circle, Ellipse, G, Line, Path, Polygon, Rect } from 'react-native-svg';
 import { G_COL, Overlay, Pill, SoundButton, useKeys, useGameField } from './kit';
-import { POWER_COLOR, PowerKind, Setup, Stage3D, crescent, cypress, glideWings, hill, lantern, makeTraveller, mat, mesh, mosque, nightLights, powerUp, rock, shieldBubble, skyStars } from './three3d';
+import { Crescent2D, Hill2D, Lantern2D, Mosque2D, POWER_COLOR, Power2D, PowerKind, Rock2D, Traveller2D, Tree2D } from './art2d';
+import { Stage2D } from './stage2d';
 import { beatSpeed, playBeat, sfx, type Sfx } from './sfx';
 
-// Lane runner (3D): run down the path through the hills at night. Swipe (or tap the sides) to change lane,
+// Lane runner (2D): run down the path through the hills at night. Swipe (or tap the sides) to change lane,
 // swipe up (or tap the middle) to jump. Jump over rocks, go round cypress trees, collect lanterns.
 // Power-ups float on the path now and then:
 //   magnet  pulls in lanterns from every lane      glide   fly over everything, collecting lanterns in the air
@@ -24,8 +25,6 @@ type World = {
 const PZ = 0.86;           // where the runner stands along the path (0 = far away, 1 = at the camera)
 const JUMP = 0.62;         // seconds in the air
 const SPRING_JUMP = 0.9;   // seconds in the air with the spring
-const L = 60;              // path length in 3D units
-const LANE = 2.2;          // lane width in 3D units
 const GLIDE_Y = 3.1;       // height while gliding
 const POWER_TIME: Timers = { magnet: 9, glide: 6, spring: 10, double: 10 };
 export const POWER_LABEL: Record<PowerKind, string> = { magnet: 'Magnet', glide: 'Glide', spring: 'Spring', double: '×2', shield: 'Shield' };
@@ -55,7 +54,7 @@ const freeLane = (w: World) => {
 };
 
 /** Moves the world on by dt seconds. Kept outside the component so the game loop can change it freely. */
-function step(w: World, dt: number) {
+function step1(w: World, dt: number) {
   w.t += dt;
   w.speed = Math.min(0.95, 0.42 + w.t * 0.006);
   w.dist += w.speed * dt * 40;
@@ -133,6 +132,11 @@ function step(w: World, dt: number) {
 }
 
 const SKY = '#0B3318';
+const HORIZON = 0.36;  // where the path meets the sky, as a share of the screen height
+const RUN_Y = 0.8;     // where the runner's feet are, as a share of the screen height
+
+/** How big something looks at depth z, compared with the runner (1 at the runner). */
+const depth = (z: number) => (21.4 / ((1.15 - z) * 60 + 4));
 
 export function Runner() {
   const { W, H, top } = useGameField();
@@ -144,140 +148,106 @@ export function Runner() {
   const [best, setBest] = useState(0);
   const setPhase = (p: 'ready' | 'run' | 'over') => { phaseRef.current = p; setPhaseState(p); };
   useEffect(() => () => playBeat(false), []);
+  // Looks only (not rules): time, the scrolling road, the glide height, the stumble.
+  const look = useRef({ idle: 0, scroll: 0, lift: 0, hudT: 0, beatT: 0, fall: 0 });
+  // Scenery, made on the first tick (not while drawing): sky stars and the trees beside the path.
+  const scenery = useRef<{ stars: { x: number; y: number; r: number }[]; sides: { z: number; side: number; off: number; s: number }[] } | null>(null);
 
-  const setup: Setup = ({ scene, camera, width, height }) => {
-    // On a tall phone screen, pull the camera back and up so all three lanes fit.
-    const tall = width / height < 0.7;
-    scene.background = new THREE.Color(SKY);
-    scene.fog = new THREE.Fog(SKY, 22, 62);
-    nightLights(scene);
-    camera.position.set(0, tall ? 4.8 : 3.3, tall ? 10.5 : 6.2);
-    camera.lookAt(0, 1.1, -9);
+  const step = (dt: number) => {
+    const w = world.current, ph = phaseRef.current, L = look.current;
+    if (!scenery.current) scenery.current = {
+      stars: Array.from({ length: 50 }, () => ({ x: Math.random() * W, y: Math.random() * H * HORIZON * 0.9, r: 0.6 + Math.random() * 1.3 })),
+      sides: Array.from({ length: 12 }, (_, i) => ({ z: (i / 12) * 1.2, side: i % 2 ? 1 : -1, off: 30 + Math.random() * 70, s: 0.8 + Math.random() * 0.5 })),
+    };
+    const sides = scenery.current.sides;
+    L.idle += dt;
+    if (ph === 'run') {
+      step1(w, dt);
+      if (w.over) {
+        const score = Math.round(w.dist) + w.lanterns * 10;
+        setBest(b => Math.max(b, score));
+        setHud({ dist: Math.round(w.dist), lanterns: w.lanterns, pw: { ...w.pw }, shield: w.shield });
+        setPhase('over');
+        playBeat(false);
+        setTimeout(() => sfx('over'), 550);
+      }
+      L.hudT += dt;
+      if (L.hudT > 0.12) { L.hudT = 0; setHud({ dist: Math.round(w.dist), lanterns: w.lanterns, pw: { ...w.pw }, shield: w.shield }); }
+      L.beatT += dt;
+      if (L.beatT > 2) { L.beatT = 0; beatSpeed(1 + (w.speed - 0.42) * 0.35); }
+      L.scroll = (L.scroll + w.speed * dt) % 1.2;
+      for (const t of sides) { t.z += w.speed * dt; if (t.z > 1.2) t.z -= 1.2; }
+      L.fall = 0;
+    } else if (ph === 'over') L.fall = Math.min(1, L.fall + dt * 3);
+    if (w.ev.length) { for (const e of w.ev) sfx(e); w.ev = []; }
+    const gliding = w.pw.glide > 0;
+    L.lift += ((gliding ? GLIDE_Y + Math.sin(L.idle * 4) * 0.15 : 0) - L.lift) * Math.min(1, dt * 5);
+  };
 
-    // Sky: stars and a crescent moon that ignore the fog.
-    const stars = skyStars(140, { x: 160, y: [8, 60], z: [-110, -80] });
-    (stars.material as THREE.PointsMaterial).fog = false;
-    scene.add(stars);
-    const moon = crescent(4, SKY);
-    moon.position.set(-18, 22, -95);
-    moon.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; if (m) m.fog = false; });
-    scene.add(moon);
-    // Far hills and mosques on the horizon.
-    const far = new THREE.Group();
-    [[-40, 22, '#123F22'], [-12, 16, '#0F3A1E'], [18, 20, '#123F22'], [44, 26, '#0F3A1E']].forEach(([x, r, c]) => { const h = hill(r as number, c as string); h.position.set(x as number, -1, -78); far.add(h); });
-    const m1 = mosque(2.6, '#0D3119'); m1.position.set(10, 0, -70); far.add(m1);
-    const m2 = mosque(1.8, '#0D3119'); m2.position.set(-22, 0, -72); far.add(m2);
-    scene.add(far);
+  const draw = () => {
+    const w = world.current, L = look.current, ph = phaseRef.current;
+    const stars = scenery.current?.stars ?? [], sides = scenery.current?.sides ?? [];
+    const hy = H * HORIZON, span = H * RUN_Y - hy, cx = W / 2, laneW = Math.min(W * 0.3, 150);
+    const Y = (z: number) => hy + span * depth(z);
+    const X = (lane: number, z: number) => cx + (lane - 1) * laneW * depth(z);
+    const unit = 34; // pixels per world unit at the runner (for jump and glide heights)
+    const out: React.ReactNode[] = [];
 
-    // Ground: grass, the path, and its two dashed lane lines.
-    const grass = mesh(new THREE.PlaneGeometry(200, 200), mat('#1E5A2C', { rough: 1 }), 0, -0.01, -60);
-    grass.rotation.x = -Math.PI / 2;
-    scene.add(grass);
-    const path = mesh(new THREE.BoxGeometry(LANE * 3 + 0.6, 0.1, 140), mat(G_COL.leaf, { rough: 1 }), 0, 0, -50);
-    path.position.y = -0.04;
-    scene.add(path);
-    const edgeM = mat('#D9E8C9', { rough: 1 });
-    [-1, 1].forEach(s => scene.add(mesh(new THREE.BoxGeometry(0.22, 0.16, 140), edgeM, s * (LANE * 1.5 + 0.3), 0.02, -50)));
-    const dashGeo = new THREE.BoxGeometry(0.12, 0.03, 1.4), dashM = mat('#FFFFFF', { rough: 1 });
-    const dashes: THREE.Mesh[] = [];
-    for (let i = 0; i < 24; i++) for (const s of [-0.5, 0.5]) { const d = mesh(dashGeo, dashM, s * LANE, 0.02, 0); scene.add(d); dashes.push(d); }
-
-    // Roadside cypress trees, recycled as they pass.
-    const side: THREE.Group[] = [];
-    for (let i = 0; i < 18; i++) {
-      const t = cypress(0.8 + Math.random() * 0.6);
-      t.position.set((i % 2 ? 1 : -1) * (LANE * 1.5 + 2 + Math.random() * 5), 0, -i * 5.5);
-      scene.add(t); side.push(t);
+    // Sky, moon, far mosques and hills.
+    stars.forEach((s, i) => out.push(<Circle key={`s${i}`} cx={s.x} cy={s.y} r={s.r} fill="#E8F5D8" opacity={0.5 + 0.4 * Math.sin(L.idle * 1.5 + i)} />));
+    out.push(<Crescent2D key="moon" x={W * 0.22} y={hy * 0.35} r={Math.min(30, W * 0.07)} sky={SKY} />);
+    out.push(<Hill2D key="h1" x={W * 0.1} y={hy + 6} r={W * 0.45} h={46} color="#123F22" />);
+    out.push(<Hill2D key="h2" x={W * 0.85} y={hy + 6} r={W * 0.5} h={58} color="#0F3A1E" />);
+    out.push(<Mosque2D key="m1" x={W * 0.7} y={hy + 2} s={0.55} color="#0D3119" />);
+    out.push(<Mosque2D key="m2" x={W * 0.22} y={hy + 2} s={0.38} color="#0D3119" />);
+    // Grass and the path, narrowing to the horizon.
+    out.push(<Rect key="grass" x={0} y={hy} width={W} height={H - hy} fill="#1E5A2C" />);
+    const edge = (z: number) => laneW * 1.5 * depth(z) + 8 * depth(z);
+    const zf = 0, zn = 1.15;
+    out.push(<Polygon key="path" points={`${cx - edge(zf)},${Y(zf)} ${cx + edge(zf)},${Y(zf)} ${cx + edge(zn)},${Y(zn)} ${cx - edge(zn)},${Y(zn)}`} fill={G_COL.leaf} />);
+    [-1, 1].forEach(sd => out.push(<Line key={`e${sd}`} x1={cx + sd * edge(zf)} y1={Y(zf)} x2={cx + sd * edge(zn)} y2={Y(zn)} stroke="#D9E8C9" strokeWidth={5} />));
+    // Dashed lane lines that move towards you.
+    for (let i = 0; i < 12; i++) {
+      const z0 = (i * 0.1 + L.scroll) % 1.2, z1 = Math.min(1.15, z0 + 0.04);
+      for (const lane of [0.5, 1.5]) out.push(<Line key={`d${i}-${lane}`} x1={X(lane, z0)} y1={Y(z0)} x2={X(lane, z1)} y2={Y(z1)} stroke="#FFFFFF" strokeWidth={Math.max(1, 4 * depth(z0))} />);
     }
 
-    const runner = makeTraveller();
-    runner.group.rotation.y = Math.PI; // facing away from the camera, down the path
-    runner.group.scale.setScalar(1.05);
-    scene.add(runner.group);
-    // Power-up looks on the runner: a shield bubble, glide wings, and a coloured glow at the feet.
-    const bubble = shieldBubble(); runner.group.add(bubble);
-    const wings = glideWings(); runner.group.add(wings);
-    const footGlow = mesh(new THREE.TorusGeometry(0.75, 0.06, 6, 28), new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.7 }), 0, 0.05, 0);
-    footGlow.rotation.x = Math.PI / 2;
-    runner.group.add(footGlow);
-
-    const objs = new Map<number, THREE.Group>();
-    const protos: Record<Kind, THREE.Group> = {
-      rock: rock(), tree: cypress(1.05), lantern: lantern(),
-      magnet: powerUp('magnet'), glide: powerUp('glide'), spring: powerUp('spring'), double: powerUp('double'), shield: powerUp('shield'),
-    };
-    let hudT = 0, beatT = 0, scroll = 0, idle = 0, lift = 0;
-
-    return dt => {
-      const w = world.current;
-      const ph = phaseRef.current;
-      if (ph === 'run') {
-        step(w, dt);
-        if (w.over) {
-          const score = Math.round(w.dist) + w.lanterns * 10;
-          setBest(b => Math.max(b, score));
-          setHud({ dist: Math.round(w.dist), lanterns: w.lanterns, pw: { ...w.pw }, shield: w.shield });
-          setPhase('over');
-          playBeat(false);
-          setTimeout(() => sfx('over'), 550);
-        }
-        hudT += dt;
-        if (hudT > 0.12) { hudT = 0; setHud({ dist: Math.round(w.dist), lanterns: w.lanterns, pw: { ...w.pw }, shield: w.shield }); }
-        beatT += dt;
-        if (beatT > 2) { beatT = 0; beatSpeed(1 + (w.speed - 0.42) * 0.35); }
+    // Everything on and beside the path, far first so near things cover far ones; the runner at its depth.
+    type Item = { z: number; node: React.ReactNode };
+    const items: Item[] = sides.map((t, i) => ({ z: t.z, node: <Tree2D key={`t${i}`} x={cx + t.side * (edge(t.z) + t.off * depth(t.z))} y={Y(t.z)} s={depth(t.z) * t.s} color="#174D27" /> }));
+    const rx = X(w.laneX, PZ);
+    for (const o of w.objs) {
+      const k = depth(o.z);
+      let x = X(o.lane, o.z), y = Y(o.z);
+      let node: React.ReactNode;
+      if (o.kind === 'rock') node = <Rock2D key={o.id} x={x} y={y} s={k * 1.2} />;
+      else if (o.kind === 'tree') node = <Tree2D key={o.id} x={x} y={y} s={k * 1.25} />;
+      else if (o.kind === 'lantern') {
+        y -= ((o.air ? GLIDE_Y + 0.9 : 1.0) + Math.sin(L.idle * 3 + o.id) * 0.12) * unit * k;
+        if (w.pw.magnet > 0 && o.z > PZ - 0.22) { const m = (o.z - (PZ - 0.22)) / 0.22; x += (rx - x) * m; y += (Y(PZ) - (L.lift + 1) * unit - y) * m * 0.6; }
+        node = <Lantern2D key={o.id} x={x} y={y} s={k * 1.1} />;
+      } else {
+        y -= (1.25 + Math.sin(L.idle * 2.6 + o.id) * 0.18) * unit * k;
+        node = <Power2D key={o.id} x={x} y={y} s={k * (1 + Math.sin(L.idle * 5) * 0.06)} kind={o.kind} />;
       }
-      // Sounds the rules asked for this frame.
-      if (w.ev.length) { for (const e of w.ev) sfx(e); w.ev = []; }
-      idle += dt;
-      const move = ph === 'run' ? w.speed * dt * L : 0;
-      scroll = (scroll + move) % 5.6;
-      dashes.forEach((d, i) => { d.position.z = 6 - Math.floor(i / 2) * 5.6 + scroll; });
-      for (const t of side) { t.position.z += move; if (t.position.z > 8) t.position.z -= 18 * 5.5; }
-
-      // Objects on the path: add new ones, move them, drop the ones that are gone.
-      const seen = new Set<number>();
-      const rx = (w.laneX - 1) * LANE;
-      for (const o of w.objs) {
-        seen.add(o.id);
-        let g = objs.get(o.id);
-        if (!g) { g = protos[o.kind].clone(); objs.set(o.id, g); scene.add(g); }
-        const zz = (o.z - PZ) * L;
-        let x = (o.lane - 1) * LANE;
-        let y = 0;
-        if (o.kind === 'lantern') {
-          y = (o.air ? GLIDE_Y + 0.9 : 1.0) + Math.sin(idle * 3 + o.id) * 0.12;
-          // The magnet draws close lanterns towards the runner.
-          if (w.pw.magnet > 0 && o.z > PZ - 0.22) { const k = (o.z - (PZ - 0.22)) / 0.22; x += (rx - x) * k; y += ((lift + 1) - y) * k * 0.6; }
-          g.rotation.y += dt * 2;
-        } else if (o.kind !== 'rock' && o.kind !== 'tree') {
-          y = 1.25 + Math.sin(idle * 2.6 + o.id) * 0.18;
-          g.rotation.y += dt * 1.8;
-          g.scale.setScalar(1 + Math.sin(idle * 5) * 0.06);
-        }
-        g.position.set(x, y, zz);
-      }
-      for (const [id, g] of objs) if (!seen.has(id)) { scene.remove(g); objs.delete(id); }
-
-      // The runner: lane, jump arc or glide height, running pose; a stumble when the round ends.
-      const gliding = w.pw.glide > 0;
-      lift += ((gliding ? GLIDE_Y + Math.sin(idle * 4) * 0.15 : 0) - lift) * Math.min(1, dt * 5);
-      const jumpH = w.jump >= 0 ? Math.sin((Math.PI * w.jump) / w.jumpLen) * (w.jumpLen > JUMP ? 3.1 : 1.7) : 0;
-      runner.group.position.set(rx, Math.max(jumpH, lift), 0);
-      runner.pose(ph === 'run' ? w.t * (gliding ? 6 : 14) : 0, w.jump >= 0 || gliding);
-      runner.group.rotation.x = ph === 'over' ? Math.max(-1.2, runner.group.rotation.x - dt * 4) : gliding ? -0.25 : 0;
-      bubble.visible = w.shield || w.safe > 0;
-      (bubble.material as THREE.MeshBasicMaterial).opacity = w.shield ? 0.2 + Math.sin(idle * 4) * 0.06 : (Math.floor(idle * 12) % 2) * 0.18;
-      wings.visible = gliding;
-      wings.children.forEach((c, i) => { c.rotation.z = (i ? 1 : -1) * (0.35 + Math.sin(idle * 9) * 0.25); });
-      const footKind = w.pw.spring > 0 ? 'spring' : w.pw.magnet > 0 ? 'magnet' : w.pw.double > 0 ? 'double' : null;
-      footGlow.visible = !!footKind && !gliding;
-      if (footKind) { (footGlow.material as THREE.MeshBasicMaterial).color.set(POWER_COLOR[footKind]); footGlow.scale.setScalar(1 + Math.sin(idle * 6) * 0.08); }
-      // The camera follows the lane gently, and rises a little while gliding.
-      camera.position.x += (rx * 0.45 - camera.position.x) * Math.min(1, dt * 5);
-      const camY = (tall ? 4.8 : 3.3) + lift * 0.55;
-      camera.position.y += (camY - camera.position.y) * Math.min(1, dt * 4);
-      camera.lookAt(camera.position.x * 0.6, (tall ? 0.6 : 1.1) + lift * 0.5, -9);
-    };
+      items.push({ z: o.z, node });
+    }
+    // The runner, with its jump or glide height and its power-up looks.
+    const gliding = w.pw.glide > 0;
+    const jumpH = w.jump >= 0 ? Math.sin((Math.PI * w.jump) / w.jumpLen) * (w.jumpLen > JUMP ? 3.1 : 1.7) : 0;
+    const ry = Y(PZ) - Math.max(jumpH, L.lift) * unit;
+    const foot = w.pw.spring > 0 ? 'spring' : w.pw.magnet > 0 ? 'magnet' : w.pw.double > 0 ? 'double' : null;
+    items.push({ z: PZ, node: (
+      <G key="runner">
+        <Ellipse cx={rx} cy={Y(PZ)} rx={22} ry={5} fill="rgba(0,0,0,0.22)" />
+        {!!foot && !gliding && <Ellipse cx={rx} cy={Y(PZ)} rx={30 * (1 + Math.sin(L.idle * 6) * 0.08)} ry={8} fill="none" stroke={POWER_COLOR[foot]} strokeWidth={3} opacity={0.8} />}
+        {gliding && [-1, 1].map(sd => <Path key={sd} d={`M${rx} ${ry - 50} q${sd * 30} ${-20 - Math.sin(L.idle * 9) * 10} ${sd * 46} 4 q${-sd * 20} -2 ${-sd * 46} 10 Z`} fill="#E8F6FF" opacity={0.9} />)}
+        <Traveller2D x={rx} y={ry} s={1.35} phase={ph === 'run' ? w.t * (gliding ? 6 : 14) : 0} air={w.jump >= 0 || gliding} rot={L.fall * -70} />
+        {(w.shield || w.safe > 0) && <Circle cx={rx} cy={ry - 40} r={50} fill={POWER_COLOR.shield} opacity={w.shield ? 0.2 + Math.sin(L.idle * 4) * 0.06 : (Math.floor(L.idle * 12) % 2) * 0.18} />}
+      </G>
+    ) });
+    items.sort((a, b) => a.z - b.z).forEach(it => out.push(it.node));
+    return out;
   };
 
   useKeys((k, down) => { if (!down || phase !== 'run') return; act(world.current, k === 'left' ? 'left' : k === 'right' ? 'right' : 'jump'); });
@@ -300,6 +270,7 @@ export function Runner() {
 
   const start = () => {
     world.current = fresh();
+    look.current.fall = 0;
     setHud({ dist: 0, lanterns: 0, pw: { magnet: 0, glide: 0, spring: 0, double: 0 }, shield: false });
     setPhase('run');
     sfx('go');
@@ -311,7 +282,7 @@ export function Runner() {
 
   return (
     <View>
-      <Stage3D name="runner" width={W} height={H} setup={setup} fov={60} {...touchProps} accessibilityLabel="Lane runner. Swipe left or right to change lane, swipe up to jump.">
+      <Stage2D name="runner" width={W} height={H} bg={SKY} step={step} draw={draw} {...touchProps} accessibilityLabel="Lane runner. Swipe left or right to change lane, swipe up to jump.">
         <View pointerEvents="none" style={{ position: 'absolute', top: top + 16, left: 76, right: 70, gap: 8 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Pill>{hud.dist} m</Pill>
@@ -326,7 +297,7 @@ export function Runner() {
         <SoundButton top={top + 12} />
         {phase === 'ready' && <Overlay title="Lane runner" lines={['Swipe left or right to change lanes. Swipe up to jump over rocks.', 'Collect lanterns, and grab the glowing power-ups: magnet, glide, spring, ×2 and shield.']} action="Start running" onAction={start} />}
         {phase === 'over' && <Overlay title="Well run!" lines={[`${hud.dist} m and ${hud.lanterns} lanterns.`, `Best this session: ${best}`]} action="Run again" onAction={start} />}
-      </Stage3D>
+      </Stage2D>
     </View>
   );
 }

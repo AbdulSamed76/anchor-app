@@ -1,19 +1,18 @@
 import React, { useRef, useState } from 'react';
 import { GestureResponderEvent, View } from 'react-native';
-import * as THREE from 'three';
+import { Circle, Rect } from 'react-native-svg';
 import { G_COL, Overlay, Pill, SoundButton, useKeys, useGameField } from './kit';
 import { sfx } from './sfx';
-import { Setup, Stage3D, cloud, crescent, cypress, hill, makeTraveller, mosque, nightLights, star3d } from './three3d';
+import { Cloud2D, Crescent2D, Hill2D, Mosque2D, Star2D, Traveller2D, Tree2D } from './art2d';
+import { Stage2D, mix } from './stage2d';
 
-// Sky jumper (3D): the traveller bounces from cloud to cloud towards the moon. Drag (or hold a side, or use the
+// Sky jumper (2D): the traveller bounces from cloud to cloud towards the moon. Drag (or hold a side, or use the
 // arrow keys) to steer. Collect stars on the way. Fall below the screen and the round ends.
-// The game works in screen pixels (below); the 3D scene draws it at 40 pixels to one unit.
 
 type Cloud = { id: number; x: number; y: number; w: number; vx: number; star: boolean };
 type World = { x: number; y: number; vy: number; target: number; clouds: Cloud[]; cam: number; top: number; stars: number; over: boolean; t: number; face: number; nid: number };
 
 const GRAV = 1500, BOUNCE = 760, PW = 34, PH = 50;
-const U = 40; // pixels per 3D unit
 type Rand = () => number;
 /** A small seeded random generator, so the first screen is drawn the same way every time. */
 const seeded = (seed: number): Rand => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
@@ -29,7 +28,7 @@ function fresh(W: number, H: number, rand: Rand): World {
   return w;
 }
 /** Moves the world on by dt seconds. `held` is -1 / 0 / 1 for steering with keys. */
-function step(w: World, dt: number, W: number, H: number, held: number) {
+function stepWorld(w: World, dt: number, W: number, H: number, held: number) {
   w.t += dt;
   if (held) w.target = Math.min(W, Math.max(0, w.target + held * 420 * dt));
   const vx = Math.max(-420, Math.min(420, (w.target - (w.x + PW / 2)) * 7));
@@ -52,7 +51,7 @@ function step(w: World, dt: number, W: number, H: number, held: number) {
   if (w.y < w.cam - PH) w.over = true;
 }
 
-const LOW = new THREE.Color('#1E5A2C'), HIGH = new THREE.Color('#021A06');
+const LOW = '#1E5A2C', HIGH = '#021A06';
 
 export function Jumper() {
   const { W, H, top } = useGameField();
@@ -64,93 +63,53 @@ export function Jumper() {
   const held = useRef(0);   // -1 left, 1 right while an arrow key is held
   const base = useRef(0);   // where the finger first touched
   const setPhase = (p: 'ready' | 'play' | 'over') => { phaseRef.current = p; setPhaseState(p); };
+  const look = useRef({ idle: 0, hudT: 0, spin: 0 });
+  const skyRef = useRef<{ x: number; y: number; r: number }[] | null>(null); // background stars, made on the first tick
 
-  const setup: Setup = ({ scene, camera }) => {
-    const FOV = 50;
-    const dist = (H / U / 2) / Math.tan((FOV / 2) * (Math.PI / 180));
-    camera.fov = FOV; camera.updateProjectionMatrix();
-    const bg = new THREE.Color(LOW);
-    scene.background = bg;
-    nightLights(scene, 1.1);
-    const X = (px: number) => (px - W / 2) / U;
+  const step = (dt: number) => {
+    const w = world.current, ph = phaseRef.current, L = look.current;
+    if (!skyRef.current) skyRef.current = Array.from({ length: 45 }, () => ({ x: Math.random() * W, y: Math.random() * H, r: 0.6 + Math.random() * 1.4 }));
+    L.idle += dt;
+    if (ph === 'play') {
+      stepWorld(w, dt, W, H, held.current);
+      if (w.over) {
+        setBest(b => Math.max(b, Math.round(w.top / 10) + w.stars * 5));
+        setPhase('over');
+        sfx('over');
+      }
+      L.hudT += dt;
+      if (L.hudT > 0.12 || w.over) { L.hudT = 0; setHud({ meters: Math.round(w.top / 10), stars: w.stars }); }
+    }
+    L.spin = ph === 'over' ? L.spin + dt * 360 : 0;
+  };
 
+  const draw = () => {
+    const w = world.current, L = look.current, sky = skyRef.current ?? [];
+    const Y = (y: number) => H - (y - w.cam);   // world height (up) to screen y (down)
+    const meters = w.top / 10;
+    const bg = mix(LOW, HIGH, meters / 150);
+    const out: React.ReactNode[] = [<Rect key="bg" x={0} y={0} width={W} height={H} fill={bg} />];
+    // Background stars drift slower than the clouds, and get brighter higher up.
+    const shift = (w.cam * 0.25) % H;
+    sky.forEach((s, i) => out.push(<Circle key={`s${i}`} cx={s.x} cy={(s.y + shift) % H} r={s.r} fill="#E8F5D8" opacity={Math.min(0.9, 0.25 + meters / 100)} />));
+    const mr = Math.min(64, 22 + meters / 3);
+    out.push(<Crescent2D key="moon" x={W * 0.78} y={top + 90} r={mr} sky={bg} />);
     // The ground you start from: hills, trees and a small mosque.
-    const ground = new THREE.Group();
-    [[-6, 4.5, '#2E6B3A'], [1, 3.8, '#245C31'], [7, 5, '#2E6B3A']].forEach(([x, r, c]) => { const h = hill(r as number, c as string); h.position.set(x as number, -0.6, -4); ground.add(h); });
-    const m = mosque(0.9, '#123F22'); m.position.set(3.2, 0, -6); ground.add(m);
-    [-3.6, -2.6, 2.2].forEach((x, i) => { const t = cypress(0.7 + i * 0.15); t.position.set(x, -0.1, -2.5); ground.add(t); });
-    scene.add(ground);
-
-    // Background stars in three stacked tiles that wrap, drifting slower than the clouds (depth).
-    const pos = new Float32Array(60 * 3);
-    for (let i = 0; i < 60; i++) { pos[i * 3] = (Math.random() - 0.5) * 40; pos[i * 3 + 1] = Math.random() * 30; pos[i * 3 + 2] = -12 - Math.random() * 10; }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const starMat = new THREE.PointsMaterial({ color: '#E8F5D8', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0.8 });
-    const field = new THREE.Group();
-    for (let k = -1; k <= 1; k++) { const p = new THREE.Points(starGeo, starMat); p.position.y = k * 30; field.add(p); }
-    scene.add(field);
-    const moon = crescent(1.2, '#0B3318');
-    scene.add(moon);
-
-    const player = makeTraveller();
-    player.group.scale.setScalar(0.78);
-    player.group.children[1].visible = false; // no ground shadow in the sky
-    scene.add(player.group);
-
-    const clouds = new Map<number, { g: THREE.Group; star: THREE.Mesh }>();
-    let hudT = 0, idle = 0;
-
-    return dt => {
-      const w = world.current;
-      const ph = phaseRef.current;
-      idle += dt;
-      if (ph === 'play') {
-        step(w, dt, W, H, held.current);
-        if (w.over) {
-          setBest(b => Math.max(b, Math.round(w.top / 10) + w.stars * 5));
-          setPhase('over');
-          sfx('over');
-        }
-        hudT += dt;
-        if (hudT > 0.12 || w.over) { hudT = 0; setHud({ meters: Math.round(w.top / 10), stars: w.stars }); }
-      }
-      const camY = (w.cam + H / 2) / U;
-      camera.position.set(0, camY, dist);
-      camera.lookAt(0, camY, 0);
-      const meters = w.top / 10;
-      bg.copy(LOW).lerp(HIGH, Math.min(1, meters / 150));
-      field.position.y = camY * 0.75 - ((((camY * 0.25) % 30) + 30) % 30) + 15;
-      const mr = Math.min(3.2, 1.2 + meters / 120);
-      moon.scale.setScalar(mr / 1.2);
-      moon.position.set((W / U) * 0.28, camY + (H / U) * 0.32, -8);
-      ((moon.children[1] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.copy(bg);
-
-      const seen = new Set<number>();
-      for (const c of w.clouds) {
-        seen.add(c.id);
-        let e = clouds.get(c.id);
-        if (!e) {
-          const g = cloud(c.w / U);
-          const s = star3d(0.4);
-          s.position.set(0, 34 / U, 0);
-          g.add(s);
-          e = { g, star: s };
-          clouds.set(c.id, e); scene.add(g);
-        }
-        e.g.position.set(X(c.x + c.w / 2), c.y / U - 0.08, 0);
-        e.g.rotation.y = Math.sin(idle * 0.8 + c.id) * 0.12;
-        e.star.visible = c.star;
-        e.star.rotation.y = Math.sin(idle * 2 + c.id) * 0.7;
-        e.star.position.y = 34 / U + Math.sin(idle * 3 + c.id) * 0.08;
-      }
-      for (const [id, e] of clouds) if (!seen.has(id)) { scene.remove(e.g); clouds.delete(id); }
-
-      player.group.position.set(X(w.x + PW / 2), w.y / U, 0.3);
-      player.group.rotation.y += ((w.face > 0 ? 0.9 : -0.9) - player.group.rotation.y) * Math.min(1, dt * 10);
-      player.pose(idle * 10, w.vy > 0);
-      player.group.rotation.z = ph === 'over' ? player.group.rotation.z + dt * 6 : 0;
-    };
+    const g0 = Y(0);
+    if (g0 < H + 120) {
+      out.push(<Mosque2D key="m" x={W * 0.75} y={g0 + 30} s={0.5} color="#123F22" />);
+      out.push(<Hill2D key="h1" x={W * 0.15} y={g0 + 60} r={W * 0.4} h={80} color="#2E6B3A" />);
+      out.push(<Hill2D key="h2" x={W * 0.9} y={g0 + 70} r={W * 0.45} h={90} color="#245C31" />);
+      [0.08, 0.2, 0.62].forEach((x, i) => out.push(<Tree2D key={`t${i}`} x={W * x} y={g0 + 40} s={0.7 + i * 0.15} color="#174D27" />));
+    }
+    for (const c of w.clouds) {
+      const cy = Y(c.y);
+      if (cy < -60 || cy > H + 40) continue;
+      out.push(<Cloud2D key={`c${c.id}`} x={c.x} y={cy - 6} w={c.w} />);
+      if (c.star) out.push(<Star2D key={`st${c.id}`} x={c.x + c.w / 2} y={Y(c.y + 34) + Math.sin(L.idle * 3 + c.id) * 3} r={11} />);
+    }
+    out.push(<Traveller2D key="p" x={w.x + PW / 2} y={Y(w.y)} s={0.9} phase={L.idle * 10} air={w.vy > 0} flip={w.face < 0} rot={L.spin} />);
+    return out;
   };
 
   useKeys((k, down) => { if (k === 'left' || k === 'right') held.current = down ? (k === 'left' ? -1 : 1) : 0; });
@@ -169,7 +128,7 @@ export function Jumper() {
 
   return (
     <View>
-      <Stage3D name="jumper" width={W} height={H} setup={setup} {...touchProps} accessibilityLabel="Sky jumper. Drag left or right to steer from cloud to cloud.">
+      <Stage2D name="jumper" width={W} height={H} bg={LOW} step={step} draw={draw} {...touchProps} accessibilityLabel="Sky jumper. Drag left or right to steer from cloud to cloud.">
         <View pointerEvents="none" style={{ position: 'absolute', top: top + 16, left: 76, right: 70, flexDirection: 'row', justifyContent: 'space-between' }}>
           <Pill>{hud.meters} m up</Pill>
           <Pill dot={G_COL.amber}>{hud.stars}</Pill>
@@ -177,7 +136,7 @@ export function Jumper() {
         <SoundButton top={top + 12} />
         {phase === 'ready' && <Overlay title="Sky jumper" lines={['Bounce from cloud to cloud towards the moon.', 'Drag left or right to steer. Collect the stars.']} action="Start jumping" onAction={start} />}
         {phase === 'over' && <Overlay title={`${hud.meters} m up`} lines={[`${hud.stars} stars collected.`, `Best score this session: ${best}`]} action="Jump again" onAction={start} />}
-      </Stage3D>
+      </Stage2D>
     </View>
   );
 }

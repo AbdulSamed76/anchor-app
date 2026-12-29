@@ -5,7 +5,7 @@ import { Blocker, BlockerStatus } from '../../../modules/anchor-blocker';
 import { Btn, Card, Heading, IconBadge, Label, Note, Row, Screen, Steps, T, TopBar, goBack } from '../../components/ui';
 import { Suggestions } from '../../components/Suggestions';
 import { PhoneSteps } from '../../components/PhoneSteps';
-import { BlockerTips } from '../../components/BlockerTips';
+import { BlockerTips, XOptions } from '../../components/BlockerTips';
 import { useAppState } from '../../lib/store';
 import { F, useTheme } from '../../lib/theme';
 import { CONFIRM_WINDOW, fmtClock, fmtDuration, lockPhase } from '../../lib/blockerLock';
@@ -104,6 +104,8 @@ export default function Protection() {
       </Card>
 
       <BlockerTips st={st} />
+
+      <XOptions st={st} canTurnOff={!on || phase.kind === 'ready'} onChange={() => setSt(B.getStatus())} />
 
       {!!st && (st.sitesBlocked > 0 || st.appsClosed > 0) && (
         <Row style={{ gap: 12 }}>

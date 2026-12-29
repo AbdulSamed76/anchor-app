@@ -22,6 +22,10 @@ export type BlockerStatus = {
   batteryFree?: boolean;
   /** Android API level (33 = Android 13, which restricts accessibility for apps installed from a file). */
   sdk?: number;
+  /** No X videos: X's video server is refused. */
+  xVideos?: boolean;
+  /** No X at all: x.com is refused, and the X app and x.com tabs are closed. */
+  xAll?: boolean;
 };
 
 type NativeBlocker = {
@@ -35,6 +39,7 @@ type NativeBlocker = {
   openWatcherSettings(): void;
   openVpnSettings(): void;
   openAppInfo?(): void;
+  setX?(videos: boolean, all: boolean): void;
   openNetworkSettings?(): void;
 };
 

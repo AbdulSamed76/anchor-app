@@ -40,6 +40,8 @@ class AnchorBlockerModule : Module() {
         "privateDnsStrict" to privateDnsStrict(c),
         "batteryFree" to batteryFree(c),
         "sdk" to Build.VERSION.SDK_INT,
+        "xVideos" to BlockerPrefs.xVideos(c),
+        "xAll" to BlockerPrefs.xAll(c),
       )
     }
 
@@ -84,6 +86,11 @@ class AnchorBlockerModule : Module() {
     Function("openVpnSettings") {
       val open = Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context.startActivity(open)
+    }
+
+    // Extra protection on X. The app's lock decides when these may be turned off.
+    Function("setX") { videos: Boolean, all: Boolean ->
+      BlockerPrefs.setX(context, videos, all)
     }
 
     // Anchor's App info page: "Allow restricted settings" (Android 13+, for apps installed from a file)

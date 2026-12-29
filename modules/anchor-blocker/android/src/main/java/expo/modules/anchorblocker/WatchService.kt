@@ -51,6 +51,12 @@ class WatchService : AccessibilityService() {
     }
     if (pkg !in watched) return
 
+    // "Block X completely": the X app closes as soon as it opens.
+    if (BlockerPrefs.xAll(this) && pkg == "com.twitter.android") {
+      block(pkg)
+      return
+    }
+
     // Typed text (search boxes, the address bar) arrives with the event itself.
     if (e.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
       val typed = e.text.joinToString(" ")
@@ -65,7 +71,36 @@ class WatchService : AccessibilityService() {
     val root = rootInActiveWindow ?: return
     val text = StringBuilder()
     collect(root, text, 0)
-    if (Blocklist.findOnScreen(text) != null) block(pkg)
+    if (Blocklist.findOnScreen(text) != null) {
+      block(pkg)
+      return
+    }
+    // "Block X completely": a browser tab showing x.com or twitter.com in its address bar closes too.
+    if (BlockerPrefs.xAll(this) && pkg in browsers) {
+      val url = addressBar(root, 0)?.lowercase() ?: return
+      if (xAddress.containsMatchIn(url)) block(pkg)
+    }
+  }
+
+  private val browsers = setOf(
+    "com.android.chrome", "com.chrome.beta", "com.sec.android.app.sbrowser", "com.sec.android.app.sbrowser.beta",
+    "org.mozilla.firefox", "org.mozilla.focus", "com.opera.browser", "com.opera.browser.beta", "com.opera.mini.native",
+    "com.opera.gx", "com.brave.browser", "com.microsoft.emmx", "com.duckduckgo.mobile.android", "com.UCMobile.intl",
+    "com.uc.browser.en", "com.kiwibrowser.browser", "com.vivaldi.browser", "mark.via.gp", "com.mi.globalbrowser",
+    "com.android.browser", "com.transsion.phoenix", "com.yandex.browser",
+  )
+  private val xAddress = Regex("(^|[^a-z0-9.-])(mobile\\.)?(x|twitter)\\.com($|[/?#\\s])")
+
+  /** The text of the browser's address bar, found by its view id (Chrome, Samsung Internet, Firefox and others). */
+  private fun addressBar(node: AccessibilityNodeInfo?, depth: Int): String? {
+    if (node == null || depth > 30) return null
+    val id = node.viewIdResourceName ?: ""
+    if (id.endsWith("url_bar") || id.endsWith("location_bar_edit_text") || id.endsWith("url_field") ||
+      id.endsWith("mozac_browser_toolbar_url_view") || id.endsWith("url") || id.endsWith("search_box_text")) {
+      node.text?.let { return it.toString() }
+    }
+    for (i in 0 until node.childCount) addressBar(node.getChild(i), depth + 1)?.let { return it }
+    return null
   }
 
   /**

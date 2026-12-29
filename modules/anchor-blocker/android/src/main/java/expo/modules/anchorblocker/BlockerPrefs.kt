@@ -23,6 +23,13 @@ object BlockerPrefs {
     prefs(c).edit().putLong("unlockedUntil", at).apply()
   }
 
+  /** Extra protection on X: no X videos (its video server is refused), or no X at all. */
+  fun xVideos(c: Context): Boolean = prefs(c).getBoolean("xVideos", false)
+  fun xAll(c: Context): Boolean = prefs(c).getBoolean("xAll", false)
+  fun setX(c: Context, videos: Boolean, all: Boolean) {
+    prefs(c).edit().putBoolean("xVideos", videos).putBoolean("xAll", all).apply()
+  }
+
   fun sitesBlocked(c: Context): Int = prefs(c).getInt("sitesBlocked", 0)
   fun countSite(c: Context) {
     val p = prefs(c)

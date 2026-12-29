@@ -6,7 +6,7 @@ import React from 'react';
 import { View } from 'react-native';
 import type { BlockerStatus } from '../../modules/anchor-blocker';
 import { Blocker } from '../../modules/anchor-blocker';
-import { Btn, Note, Steps } from './ui';
+import { Btn, Card, Note, Row, Steps, T, Toggle } from './ui';
 
 const SETUP_WINDOW = 5 * 60_000; // Anchor's own settings pages stay open this long during setup
 
@@ -40,5 +40,42 @@ export function BlockerTips({ st }: { st: BlockerStatus | null }) {
         </View>
       )}
     </>
+  );
+}
+
+/** Extra protection on X: turning on is instant; turning off waits like the rest of protection (`canTurnOff`). */
+export function XOptions({ st, canTurnOff, onChange }: { st: BlockerStatus | null; canTurnOff: boolean; onChange: () => void }) {
+  const B = Blocker;
+  const [msg, setMsg] = React.useState('');
+  if (!B?.setX || !st) return null;
+  const setX = B.setX;
+  const videos = !!st.xVideos, all = !!st.xAll;
+  const change = (v: boolean, a: boolean, turningOff: boolean) => {
+    if (turningOff && !canTurnOff) { setMsg('To turn this off, go to Settings › Protection, tap “Ask to turn protection off” and wait. The wait gives the urge time to pass.'); return; }
+    setMsg('');
+    setX(v, a);
+    onChange();
+  };
+  return (
+    <Card style={{ gap: 14 }}>
+      <T v="b">Extra protection on X</T>
+      <T v="note">Explicit videos on X often have no words Anchor can spot. These switches stop them for sure.</T>
+      <Row style={{ gap: 12, alignItems: 'center' }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T v="b">Block videos on X</T>
+          <T v="note">No video or GIF on X will play, in the X app or in any browser. Posts and pictures still show.</T>
+        </View>
+        <Toggle label="Block videos on X" value={videos || all} onChange={on => change(on, all && on, !on)} />
+      </Row>
+      <Row style={{ gap: 12, alignItems: 'center' }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T v="b">Block X completely</T>
+          <T v="note">x.com won’t open in any browser, and the X app closes when you open it.</T>
+        </View>
+        <Toggle label="Block X completely" value={all} onChange={on => change(on ? true : videos, on, !on)} />
+      </Row>
+      {!!msg && <Note icon="lock">{msg}</Note>}
+      {(videos || all) && <T v="note">If X was already open, close it and open it again for this to take effect.</T>}
+    </Card>
   );
 }

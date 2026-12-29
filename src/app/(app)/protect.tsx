@@ -7,7 +7,7 @@ import { Icon } from '../../components/Icon';
 import { Btn3D, FUN } from '../../components/fun/Fun';
 import { Mascot } from '../../components/fun/Mascot';
 import { PhoneSteps } from '../../components/PhoneSteps';
-import { BlockerTips } from '../../components/BlockerTips';
+import { BlockerTips, XOptions } from '../../components/BlockerTips';
 import { Note, Screen, T } from '../../components/ui';
 import { useTheme } from '../../lib/theme';
 
@@ -67,6 +67,8 @@ export default function ProtectSetup() {
       </StepCard>
 
       <BlockerTips st={st} />
+
+      <XOptions st={st} canTurnOff={false} onChange={() => setSt(B.getStatus())} />
 
       {both
         ? <Btn3D title="Continue" color="green" onPress={done} />

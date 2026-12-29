@@ -110,7 +110,7 @@ class DnsVpnService : VpnService() {
     val query = p.copyOfRange(ihl + 8, end)
     if (query.size < 12) return
     val name = Dns.questionName(query)
-    val answer = if (name != null && Blocklist.isBlockedDomain(name)) {
+    val answer = if (name != null && Blocklist.isBlockedDomain(name, BlockerPrefs.xVideos(this), BlockerPrefs.xAll(this))) {
       BlockerPrefs.countSite(this)
       Dns.notFound(query)
     } else {
