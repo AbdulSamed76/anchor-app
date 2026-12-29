@@ -12,6 +12,7 @@ import { resisted, wantsSSA } from '../../lib/logic';
 import { SSA, hadithBySrc } from '../../data/content';
 import { Runner } from '../../components/games/Runner';
 import { Stack } from '../../components/games/Stack';
+import { Sort } from '../../components/games/Sort';
 import { Jumper } from '../../components/games/Jumper';
 import { Bubbles2D } from '../../components/games/Bubbles';
 import { Pill } from '../../components/games/kit';
@@ -22,7 +23,7 @@ import { Mascot } from '../../components/fun/Mascot';
 import { StarBadge, useCelebrate } from '../../components/fun/Stars';
 
 type Step = 'choices' | 'breathe' | 'reasons' | 'dhikr' | 'game' | 'log';
-type GameId = 'bubbles' | 'runner' | 'stack' | 'jumper' | 'camel';
+type GameId = 'bubbles' | 'runner' | 'stack' | 'jumper' | 'sort' | 'camel';
 
 export default function Help() {
   const { start } = useLocalSearchParams<{ start?: string }>();
@@ -180,6 +181,7 @@ const GAMES: { id: GameId; title: string; sub: string; art: ArtName; color: FunC
   { id: 'runner', title: 'Lane runner', sub: 'Dodge rocks, grab lanterns', art: 'runner', color: 'coral' },
   { id: 'jumper', title: 'Sky jumper', sub: 'Bounce up to the moon', art: 'jumper', color: 'sky' },
   { id: 'stack', title: 'Build a minaret', sub: 'Stack blocks up high', art: 'minaret', color: 'sun' },
+  { id: 'sort', title: 'Colour sort', sub: 'Pour each colour into its bottle', art: 'sort', color: 'green' },
   { id: 'camel', title: 'Sabr the camel', sub: 'Chat: he listens', art: 'camel', color: 'teal' },
   { id: 'bubbles', title: 'Pop the bubbles', sub: 'Slow, with SubhanAllah', art: 'bubbles', color: 'pink' },
 ];
@@ -208,6 +210,7 @@ function FullGame({ id, done, back }: { id: Exclude<GameId, 'camel'>; done: () =
       {id === 'runner' && <Runner />}
       {id === 'jumper' && <Jumper />}
       {id === 'stack' && <Stack />}
+      {id === 'sort' && <Sort />}
       {id === 'bubbles' && <Bubbles />}
       <View pointerEvents="box-none" style={{ position: 'absolute', top: ins.top + 8, left: 16 }}>
         <RoundBtn icon="back" label="Back to the games" onPress={back} />

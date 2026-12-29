@@ -9,7 +9,7 @@ const ART = {
   chat: ['chat', 'green'], quran: ['book', 'green'], runner: ['shoe', 'gold'], jumper: ['rocket', 'sky'],
   minaret: ['mosque', 'green'], camel: ['camel', 'gold'], bubbles: ['bubbles', 'sky'], shield: ['shield', 'green'],
   lifebuoy: ['buoy', 'rose'], star: ['star', 'gold'], scroll: ['scroll', 'gold'], eye: ['eye', 'teal'],
-  calendar: ['calendar', 'green'], moon: ['moon', 'gold'],
+  calendar: ['calendar', 'green'], moon: ['moon', 'gold'], sort: ['droplet', 'teal'],
 } satisfies Record<string, [Icon3DName, Tone]>;
 export type ArtName = keyof typeof ART;
 
